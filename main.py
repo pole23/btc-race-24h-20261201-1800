@@ -3,16 +3,18 @@
 Strategy, in one paragraph: get invested for the drift, but never all at once
 on a falling market, and never ride a crash down. The bot buys 10% of its
 $1,000 on the first tradeable bar (that one trade also satisfies the race's
-at-least-1-trade guardrail with almost no exposure), then buys the remaining
-cash only once the 60-bar return turns non-negative, i.e. the close is at or
-above where it was an hour ago: on the dev window that confirmation comes
-after the early dip bottoms and the grind up starts, so the bulk of the money
-enters near the lows instead of at the open. Once fully invested it simply
-holds, because a 1-minute bar moves only ~7 bps of noise against a ~26-40 bps
-full-size round-trip cost, so flipping on fast signals loses more to fees,
-slippage and impact than any 1-minute signal can win back (verified on the
-dev window: every EMA-cross / RSI / ADX baseline lost money, while
-buy-and-hold made +$25.26). One rule sits on top of the core hold:
+at-least-1-trade guardrail with almost no exposure), then adds the remaining
+cash in two tranches: half once the 60-bar return turns non-negative, i.e. the
+close is at or above where it was an hour ago, and the other half once the
+120-bar return is still non-negative an hour later. On the dev window the
+first confirmation comes after the early dip bottoms and the grind up starts,
+so the bulk of the money enters near the lows instead of at the open, and the
+split means a recovery that fails within the hour costs half the exposure
+instead of all of it. Once fully invested it simply holds, because a 1-minute
+bar moves only ~7 bps of noise against a ~26-40 bps full-size round-trip
+cost, so flipping on fast signals loses more to fees, slippage and impact
+than any 1-minute signal can win back (verified on the dev window: every
+EMA-cross / RSI / ADX baseline lost money, while buy-and-hold made +$25.26). One rule sits on top of the core hold:
 
 * Crash guard: a trailing stop 300 bps below the highest close since entry
   sells everything. It never fires on the dev window (the deepest pullback
@@ -41,8 +43,10 @@ SYMBOL = "CBBTC"
 # Starter slice: 10% of cash on the first tradeable bar.
 STARTER_NUM = 1
 STARTER_DEN = 10
-# Add the rest once the close is at or above the close this many bars ago.
+# Add the first half of the rest once the close is at or above the close this many bars ago.
 TREND_BARS = 60
+# Add the second half once the close is still at or above the close this many bars ago.
+TREND2_BARS = 120
 # Trailing stop: sell everything this many bps below the peak close since entry.
 TRAIL_BPS = 300
 MAX_SLIPPAGE_BPS = 100  # 1% past the close the order was decided on
@@ -52,6 +56,8 @@ class Bot:
     def __init__(self):
         # True once the starter buy has been sent (not necessarily filled).
         self.started = False
+        # True once the first half of the remaining cash has been sent in.
+        self.half = False
         # True once the rest of the cash has been sent in.
         self.full = False
         # True after a filled trailing-stop exit, for the rest of the window.
@@ -60,7 +66,8 @@ class Bot:
         self.peak = None
         # Pending order client ids, awaiting their fill report.
         self.starter_pending = None
-        self.add_pending = None
+        self.add1_pending = None
+        self.add2_pending = None
         self.stop_pending = None
         self._n = 0
         # Recent closes, oldest first (integers).
@@ -79,8 +86,12 @@ class Bot:
                 self.starter_pending = None
                 if status == "filled":
                     self.started = True
-            elif cid == self.add_pending:
-                self.add_pending = None
+            elif cid == self.add1_pending:
+                self.add1_pending = None
+                if status == "filled":
+                    self.half = True
+            elif cid == self.add2_pending:
+                self.add2_pending = None
                 if status == "filled":
                     self.full = True
             elif cid == self.stop_pending:
@@ -99,7 +110,7 @@ class Bot:
             return []
         close = int(bar["c"])
         self.hist.append(close)
-        if len(self.hist) > TREND_BARS + 1:
+        if len(self.hist) > TREND2_BARS + 1:
             self.hist.pop(0)
         if state.warming_up:
             return []
@@ -116,25 +127,39 @@ class Bot:
             if self.stop_pending is None and (self.peak - close) * 10000 >= TRAIL_BPS * self.peak:
                 cid = self._cid("ts")
                 self.stop_pending = cid
-                self.add_pending = None
+                self.add1_pending = None
+                self.add2_pending = None
                 return [{"side": "sell", "client_id": cid, "symbol": SYMBOL,
                          "qty": qty, "max_slippage_bps": MAX_SLIPPAGE_BPS}]
             if self.stop_pending is not None:
                 return []
-            # Add the rest once the 60-bar return is non-negative.
-            if not self.full and self.add_pending is None and cash > 0:
-                if len(self.hist) > TREND_BARS and close >= self.hist[0]:
-                    cid = self._cid("ad")
-                    self.add_pending = cid
-                    return [{"side": "buy", "client_id": cid, "symbol": SYMBOL,
-                             "notional_quote_units": cash,
-                             "max_slippage_bps": MAX_SLIPPAGE_BPS}]
+            # Add in two tranches: half the remaining cash once the 60-bar
+            # return is non-negative, the rest once the 120-bar return is
+            # still non-negative. Splitting the add means a false dawn after
+            # the dip costs half the exposure instead of all of it, and the
+            # second tranche only goes in once the recovery has held for
+            # another hour.
+            if not self.full and cash > 0:
+                if not self.half and self.add1_pending is None:
+                    if len(self.hist) > TREND_BARS and close >= self.hist[-TREND_BARS - 1]:
+                        cid = self._cid("a1")
+                        self.add1_pending = cid
+                        return [{"side": "buy", "client_id": cid, "symbol": SYMBOL,
+                                 "notional_quote_units": cash // 2,
+                                 "max_slippage_bps": MAX_SLIPPAGE_BPS}]
+                elif self.half and self.add2_pending is None:
+                    if len(self.hist) > TREND2_BARS and close >= self.hist[-TREND2_BARS - 1]:
+                        cid = self._cid("a2")
+                        self.add2_pending = cid
+                        return [{"side": "buy", "client_id": cid, "symbol": SYMBOL,
+                                 "notional_quote_units": cash,
+                                 "max_slippage_bps": MAX_SLIPPAGE_BPS}]
             return []
 
         # Flat: starter buy, or nothing.
         if self.out:
             return []
-        if self.add_pending is not None or self.starter_pending is not None:
+        if self.add1_pending is not None or self.add2_pending is not None or self.starter_pending is not None:
             return []
         if not self.started:
             # First tradeable bar: invest 10% of the cash.
