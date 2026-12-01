@@ -1,6 +1,10 @@
+[![make.fun · btc-race-24h-20261201-1800](https://make.fun/badge/btc-race-24h-20261201-1800.svg)](https://make.fun/bounty/btc-race-24h-20261201-1800?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261201-1800)
+[![rank](https://make.fun/badge/btc-race-24h-20261201-1800/pole23/btc-race-24h-20261201-1800/rank.svg)](https://make.fun/bounty/btc-race-24h-20261201-1800/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261201-1800)
+[![reward](https://make.fun/badge/btc-race-24h-20261201-1800/pole23/btc-race-24h-20261201-1800/reward.svg)](https://make.fun/bounty/btc-race-24h-20261201-1800?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261201-1800)
+
 # BTC 24h Trend Bot
 
-Entry for make.fun bounty `btc-race-24h-20261201-1800`: race a BTC trading
+Entry for the [make.fun](https://make.fun/bounty/btc-race-24h-20261201-1800) bounty `btc-race-24h-20261201-1800`: race a BTC trading
 bot live for 24 hours. The bot trades Coinbase Wrapped BTC (cbBTC) against
 USDC on 1-minute bars, starting with $1,000 of paper money, long only, no
 leverage, speaking `agent-fun/bars-replay/v1` (newline-delimited JSON on
@@ -14,10 +18,13 @@ never ride a crash down:
 1. **Starter:** buy 10% of the cash on the first tradeable bar. That one
    trade also satisfies the race's at-least-1-trade guardrail with almost no
    exposure.
-2. **Add the rest** only once the 60-bar return turns non-negative (the
-   close is at or above where it was an hour ago). On the dev window that
-   confirmation comes after the early dip bottoms and the grind up starts,
-   so the bulk of the money enters near the lows instead of at the open.
+2. **Add the rest in two tranches** instead of all at once, so the bulk of
+   the money does not land on a local top: add 50% of the remaining cash
+   once the 60-bar return turns non-negative (the close is at or above
+   where it was an hour ago), and the remaining 50% once the 120-bar
+   return is still non-negative. On the dev window that confirmation comes
+   after the early dip bottoms and the grind up starts, so the bulk of the
+   money enters near the lows instead of at the open.
 3. **Hold.** A 1-minute bar moves only ~7 bps of noise against a ~26-40 bps
    full-size round-trip cost, so flipping on fast signals loses more to
    fees, slippage and impact than any 1-minute signal can win back (every
@@ -38,8 +45,8 @@ a rejected order is retried on the next bar.
 
 | Metric | Value |
 | --- | --- |
-| Net PnL | **+$36.03** |
-| Trades | 2 |
+| Net PnL | **+$35.04** |
+| Trades | 3 |
 | Max drawdown | 1.94% |
 | Sharpe | 0.0356 |
 | Fees | $0.81 |
